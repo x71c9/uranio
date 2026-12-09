@@ -1,164 +1,121 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
-# Check if on master branch
-current_branch=$(git rev-parse --abbrev-ref HEAD)
-if [ "$current_branch" != "master" ]; then
-  echo
-  echo "Error: You must be on the 'master' branch to publish."
-  echo "Current branch: $current_branch"
-  echo
-  exit 1
-fi
+# Release a new version of uranio on npm.
+#
+# Usage: bash ./scripts/version.sh <patch|minor|major> [--force]
+#
+# Steps: check branch and working tree, check npm login, rebuild `.uranio`,
+# build and test (golden tests and `.uranio` tests), bump the version in
+# package.json, commit, tag, push to origin, npm publish.
 
-if [ -n "$(git status --porcelain)" ]; then
-  echo
-  echo "Error: Git working directory is not clean. Please commit your changes or stash them."
-  echo
-  exit 1
-fi
+set -euo pipefail
 
-# Check if logged in to npm
-echo "Checking npm login status..."
-if ! npm whoami --loglevel=error > /dev/null 2>&1; then
-  echo
-  echo "You are not logged in to npm."
-  echo "Please log in to continue."
-  echo
-  npm login 2>&1 | grep -v "npm warn Unknown"
-  if ! npm whoami --loglevel=error > /dev/null 2>&1; then
-    echo
-    echo "Error: npm login failed. Aborting."
-    echo
-    exit 1
-  fi
-  echo
-  echo "Successfully logged in to npm as: $(npm whoami 2>/dev/null)"
-  echo
-else
-  echo "Already logged in to npm as: $(npm whoami --loglevel=error 2>/dev/null)"
-  echo
-fi
+cd "$(dirname "$0")/.."
 
-SEMANTIC_NAME=""
-FORCE_FLAG=""
+semantic_name=""
+force_flag=""
 
-# Parse command line arguments
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --force)
-      FORCE_FLAG="--force"
+      force_flag="--force"
       shift
       ;;
-    *)
-      if [ -z "$SEMANTIC_NAME" ]; then
-        SEMANTIC_NAME="$1"
-      else
+    patch | minor | major)
+      if [ -n "$semantic_name" ]; then
         echo "Unknown argument: $1"
         exit 1
       fi
+      semantic_name="$1"
       shift
+      ;;
+    *)
+      echo "Unknown argument: $1. Valid values are [patch, minor, major, --force]"
+      exit 1
       ;;
   esac
 done
 
-if [ "$SEMANTIC_NAME" = "" ]; then
-  echo
+if [ -z "$semantic_name" ]; then
   echo "Missing semantic name parameter. Valid values are [patch, minor, major]"
-  echo
-  echo "Example: sh $0 patch"
+  echo "Example: bash $0 patch"
   exit 1
 fi
 
-if [ "$FORCE_FLAG" = "--force" ]; then
-  response="y"
-else
-  case "$SEMANTIC_NAME" in
-    patch)
-      read -p "Are you sure you want to increase the patch version? [y/n] " response
-      ;;
-    minor)
-      read -p "Are you sure you want to increase the minor version? [y/n] " response
-      ;;
-    major)
-      read -p "Are you sure you want to increase the major version? [y/n] " response
-      ;;
-    *)
-      echo
-      echo "Invalid semantic name parameter. Valid values are [patch, minor, major]"
-      echo
-      echo "Example: sh $0 patch"
-      exit 1
-      ;;
-  esac
+current_branch=$(git rev-parse --abbrev-ref HEAD)
+if [ "$current_branch" != "master" ]; then
+  echo "Error: the release must start from the 'master' branch."
+  echo "Current branch: $current_branch"
+  exit 1
 fi
 
-# Get the current version from package.json
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Error: the working tree is not clean. Commit or stash the changes."
+  exit 1
+fi
+
+echo "Checking npm login status..."
+if ! npm whoami --loglevel=error > /dev/null 2>&1; then
+  echo "Not logged in to npm."
+  npm login
+  if ! npm whoami --loglevel=error > /dev/null 2>&1; then
+    echo "Error: npm login failed. Aborting."
+    exit 1
+  fi
+fi
+echo "Logged in to npm as: $(npm whoami --loglevel=error)"
+
+echo "Building and testing..."
+npm run .uranio:dev:.uranio
+npm test
+npm --prefix .uranio test
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Error: the build changed tracked files. Commit them before releasing."
+  git status --short
+  exit 1
+fi
+
 current_version=$(jq -r '.version' package.json)
+IFS=. read -r major minor patch <<< "$current_version"
 
-# Extract major, minor, and patch parts of the version
-major=$(echo $current_version | cut -d. -f1)
-minor=$(echo $current_version | cut -d. -f2)
-patch=$(echo $current_version | cut -d. -f3)
-
-increment_version() {
-  if [ "$1" = "patch" ]; then
+case "$semantic_name" in
+  patch)
     patch=$((patch + 1))
-  elif [ "$1" = "minor" ]; then
+    ;;
+  minor)
     minor=$((minor + 1))
     patch=0
-  elif [ "$1" = "major" ]; then
+    ;;
+  major)
     major=$((major + 1))
     minor=0
     patch=0
-  fi
-}
-
-case "$response" in
-  [Yy]* )
-    case "$SEMANTIC_NAME" in
-      patch)
-        # npm version patch
-        increment_version patch
-        ;;
-      minor)
-        # npm version minor
-        increment_version minor
-        ;;
-      major)
-        # npm version major
-        increment_version major
-        ;;
-    esac
-    ;;
-  [Nn]* ) 
-    echo "Changing version canceled."
-    exit 1
-    ;;
-  *)
-    echo "Please answer [y]es or [n]o."
-    exit 1
     ;;
 esac
 
 new_version="$major.$minor.$patch"
 
-DOT_URANIO_PACKAGE_JSON_PATH=.uranio/package.json
+if [ "$force_flag" != "--force" ]; then
+  read -r -p "Release $current_version -> $new_version? [y/n] " response
+  case "$response" in
+    [Yy]*) ;;
+    *)
+      echo "Release canceled."
+      exit 1
+      ;;
+  esac
+fi
 
-jq --arg uranio_version "$new_version" \
-   '.dependencies |= . + { "uranio": $uranio_version }' \
-   "$DOT_URANIO_PACKAGE_JSON_PATH" > tmpfile && mv tmpfile "$DOT_URANIO_PACKAGE_JSON_PATH"
+jq --arg version "$new_version" '.version = $version' package.json \
+  > package.json.tmp && mv package.json.tmp package.json
+npm install --package-lock-only --ignore-scripts --loglevel=error
 
-jq --arg uranio_version "$new_version" '.version = $uranio_version' \
-  package.json > tmp_package.json && mv tmp_package.json package.json
+git add package.json package-lock.json
+git commit -m "chore: release v$new_version"
+git tag -a "v$new_version" -m "v$new_version"
 
-git add .
-git commit -m "auto-updated .uranio dependency uranio"
-git tag -a v$new_version -m "v$new_version"
+git push origin "$current_branch"
+git push origin "v$new_version"
 
-git push origin
-git push origin v$new_version
-
-# The version in package.json has already been updated by jq above,
-# so npm publish will use the correct version automatically
 npm publish
-
