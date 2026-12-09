@@ -7,7 +7,7 @@
  */
 
 import mysql from 'mysql2/promise';
-import {log} from '../log/index';
+import {log, log_query} from '../log/index';
 import {SQLStatement} from '../sql/template';
 
 export type MySQLClientParams = {
@@ -39,11 +39,7 @@ export class MySQLClient {
       return this.exe(query, params);
     }
 
-    const with_values =
-      typeof values !== 'undefined'
-        ? ` with values [${Object.entries(values)}]`
-        : '';
-    log.debug(`Excuting query '${sql}'${with_values}`);
+    log_query(sql, values);
     if (this.pool) {
       return await this._execute_from_pool_connection(sql, values);
     }

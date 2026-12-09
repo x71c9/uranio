@@ -12,7 +12,7 @@ import * as types from '../types/config';
 import {log} from '../log/index';
 
 export const weights = new Weights<types.Config>({
-  logLevel: 'TRACE',
+  logLevel: 'INFO',
   spinner: log.spinner,
 });
 

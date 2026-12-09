@@ -7,7 +7,7 @@
  */
 
 import {Pool, PoolClient} from 'pg';
-import {log} from '../log/index';
+import {log, log_query} from '../log/index';
 import {SQLStatement} from '../sql/template';
 
 export type PostgreSQLClientParams = {
@@ -29,11 +29,7 @@ export class PostgreSQLClient {
   }
   public async exe(sql: string | SQLStatement, values?: any): Promise<any[]> {
     const {query, paramValues} = this._prepare(sql, values);
-    const with_values =
-      typeof paramValues !== 'undefined' && paramValues.length > 0
-        ? ` with values [${paramValues}]`
-        : '';
-    log.debug(`Excuting query '${query}'${with_values}`);
+    log_query(query, paramValues);
     if (this.pool) {
       return await this._execute_from_pool_connection(query, paramValues);
     }
