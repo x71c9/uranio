@@ -1,0 +1,11 @@
+/**
+ *
+ * Atom client interface module
+ *
+ * @packageDocumentation
+ *
+ */
+
+export interface atom {}
+
+export interface mysql_atom extends atom {}

@@ -1,0 +1,21 @@
+/**
+ *
+ * [Auto-generated module by "uranio generate" command]
+ *
+ * Types index module
+ *
+ */
+
+import {mongodb_atom as atom, mongodb_id} from './atom';
+export {atom, mongodb_id};
+
+type ObjectValue<T> = T[keyof T];
+
+export const ATOM_NAME = {
+  PRODUCT: 'Product',
+  ORDERLINE: 'OrderLine',
+  REVIEW: 'Review',
+} as const;
+
+export type AtomName = ObjectValue<typeof ATOM_NAME>;
+

@@ -1,0 +1,46 @@
+/**
+ *
+ * [Auto-generated module by "uranio generate" command]
+ *
+ * Uranio MongoDBClient module
+ *
+ */
+
+import {MongoDBClient, MongoDBClientParams} from './client/mongodb';
+import {MongoDBAtomClient} from './atom/mongodb';
+import * as atom_types from './types/atom';
+
+interface Product extends atom_types.mongodb_atom {
+  title: string;
+  description?: string;
+  price: number;
+  available: boolean;
+  tags: (string)[];
+  status: "draft" | "published";
+  kind: "physical" | "digital";
+  created: Date;
+}
+
+interface OrderLine extends atom_types.mongodb_atom {
+  product_id: string;
+  quantity: number;
+  notes?: string;
+}
+
+interface Review extends atom_types.mongodb_atom {
+  product: atom_types.mongodb_id;
+  rating: number;
+}
+
+export class UranioMongoDBClient extends MongoDBClient{
+  public product: MongoDBAtomClient<Product>;
+  public order_line: MongoDBAtomClient<OrderLine>;
+  public review: MongoDBAtomClient<Review>;
+  constructor(params: MongoDBClientParams) {
+    super(params);
+    this.product = new MongoDBAtomClient<Product>(this.db, 'product');
+    this.order_line = new MongoDBAtomClient<OrderLine>(this.db, 'order_line');
+    this.review = new MongoDBAtomClient<Review>(this.db, 'review');
+  }
+}
+

@@ -1,0 +1,15 @@
+/**
+ *
+ * [Auto-generated module by "uranio generate" command]
+ *
+ * Index module
+ *
+ */
+
+export * from './types/index';
+
+import {set} from './config/index';
+export const config = {set};
+
+import {UranioPostgreSQLClient as PostgreSQLClient} from './client';
+export {PostgreSQLClient};

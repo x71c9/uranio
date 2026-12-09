@@ -1,0 +1,39 @@
+/**
+ *
+ * [Auto-generated module by "uranio generate" command]
+ *
+ * Uranio PostgreSQLClient module
+ *
+ */
+
+import {PostgreSQLClient, PostgreSQLClientParams} from './client/postgresql';
+import {PostgreSQLAtomClient} from './atom/postgresql';
+import * as atom_types from './types/atom';
+
+interface Product extends atom_types.postgresql_atom {
+  title: string;
+  description?: string;
+  price: number;
+  available: boolean;
+  tags: (string)[];
+  status: "draft" | "published";
+  kind: "physical" | "digital";
+  created: Date;
+}
+
+interface OrderLine extends atom_types.postgresql_atom {
+  product_id: string;
+  quantity: number;
+  notes?: string;
+}
+
+export class UranioPostgreSQLClient extends PostgreSQLClient{
+  public product: PostgreSQLAtomClient<Product>;
+  public order_line: PostgreSQLAtomClient<OrderLine>;
+  constructor(params: PostgreSQLClientParams) {
+    super(params);
+    this.product = new PostgreSQLAtomClient<Product>(this, 'product');
+    this.order_line = new PostgreSQLAtomClient<OrderLine>(this, 'order_line');
+  }
+}
+

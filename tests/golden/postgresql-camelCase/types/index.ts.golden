@@ -1,0 +1,20 @@
+/**
+ *
+ * [Auto-generated module by "uranio generate" command]
+ *
+ * Types index module
+ *
+ */
+
+import {postgresql_atom as atom} from './atom';
+export {atom};
+
+type ObjectValue<T> = T[keyof T];
+
+export const ATOM_NAME = {
+  PRODUCT: 'product',
+  ORDERLINE: 'orderLine',
+} as const;
+
+export type AtomName = ObjectValue<typeof ATOM_NAME>;
+
