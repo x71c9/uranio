@@ -87,13 +87,13 @@ async function resolve_param_root(args) {
 }
 function assert_database(db) {
     if (!Object.values(t.DATABASE).includes(db)) {
-        throw new exception.UranioCLIException(`Invalid database flag value. Possible value are` +
+        throw new exception.UranioCLIException(`Invalid database. Possible values are` +
             ` [${Object.values(t.DATABASE)}]. Evaluating '${db}'`);
     }
 }
 function assert_naming_convention(naming_convention) {
     if (!Object.values(t.NAMING_CONVENTION).includes(naming_convention)) {
-        throw new exception.UranioCLIException(`Invalid database flag value. Possible value are` +
+        throw new exception.UranioCLIException(`Invalid naming convention. Possible values are` +
             ` [${Object.values(t.NAMING_CONVENTION)}]. Evaluating '${naming_convention}'`);
     }
 }

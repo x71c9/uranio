@@ -51,7 +51,7 @@ export async function resolve_param_root(args: t.Arguments): Promise<string> {
 export function assert_database(db: unknown): asserts db is t.Database {
   if (!Object.values(t.DATABASE).includes(db as any)) {
     throw new exception.UranioCLIException(
-      `Invalid database flag value. Possible value are` +
+      `Invalid database. Possible values are` +
         ` [${Object.values(t.DATABASE)}]. Evaluating '${db}'`
     );
   }
@@ -62,7 +62,7 @@ export function assert_naming_convention(
 ): asserts naming_convention is t.NamingConvention {
   if (!Object.values(t.NAMING_CONVENTION).includes(naming_convention as any)) {
     throw new exception.UranioCLIException(
-      `Invalid database flag value. Possible value are` +
+      `Invalid naming convention. Possible values are` +
         ` [${Object.values(
           t.NAMING_CONVENTION
         )}]. Evaluating '${naming_convention}'`

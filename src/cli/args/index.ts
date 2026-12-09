@@ -51,7 +51,7 @@ function _assert_command(command?: unknown): asserts command is t.Command {
   }
   if (!Object.values(t.COMMAND).includes(command as any)) {
     throw new exception.UranioCLIException(
-      `Invalid command. Possibile commands are [${Object.values(t.COMMAND).join(
+      `Invalid command. Possible commands are [${Object.values(t.COMMAND).join(
         ', '
       )}]`
     );
@@ -78,9 +78,10 @@ function _resolve_flags(args: string[]): t.Flags | undefined {
       case 'string': {
         const next_index = ++i;
         flag_value = args[next_index];
-        if (!utils.valid.string(flag_value)) {
+        // A value starting with '-' is the next flag, not the value of this one
+        if (!utils.valid.string(flag_value) || flag_value.startsWith('-')) {
           throw new exception.UranioCLIException(
-            `Invaid flag value. Value of ${args[i]} must be a string`
+            `Invalid flag value. Value of --${extended_flag_name} must be a string`
           );
         }
         break;
@@ -90,7 +91,7 @@ function _resolve_flags(args: string[]): t.Flags | undefined {
         flag_value = args[next_index];
         if (!utils.valid.number(flag_value)) {
           throw new exception.UranioCLIException(
-            `Invaid flag value. Value of ${args[i]} must be a number`
+            `Invalid flag value. Value of --${extended_flag_name} must be a number`
           );
         }
         break;
@@ -100,7 +101,7 @@ function _resolve_flags(args: string[]): t.Flags | undefined {
         break;
       }
       default: {
-        throw new exception.UranioCLIException(`Invaid flag type`);
+        throw new exception.UranioCLIException(`Invalid flag type`);
       }
     }
     flags[extended_flag_name] = flag_value;
@@ -110,7 +111,7 @@ function _resolve_flags(args: string[]): t.Flags | undefined {
 
 function _resolve_extended_flag_name(flag?: string): t.Flag {
   if (!flag) {
-    throw new exception.UranioCLIException(`Invaid flag`);
+    throw new exception.UranioCLIException(`Invalid flag`);
   }
   const trimmed_flag = flag.replace(/^-{1,2}/, '');
   if (trimmed_flag in flag_shorts) {
@@ -120,7 +121,7 @@ function _resolve_extended_flag_name(flag?: string): t.Flag {
     return trimmed_flag as t.Flag;
   }
   throw new exception.UranioCLIException(
-    `Invaid flag. Flag must be one of ${Object.values(t.FLAG)}`
+    `Invalid flag. Flag must be one of ${Object.values(t.FLAG)}`
     + ` Evaluating '${flag}'`
   );
 }

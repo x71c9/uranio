@@ -101,7 +101,7 @@ describe('resolve_args', () => {
   it('rejects an unknown flag', () => {
     assert.throws(
       () => resolve_args(['generate', '--help']),
-      cli_error(/Invaid flag/),
+      cli_error(/Invalid flag/),
     );
   });
 
@@ -114,7 +114,6 @@ describe('resolve_args', () => {
 
   it(
     'rejects a flag used as the value of a string flag',
-    {todo: 'today `--root -v` sets root to "-v"'},
     () => {
       assert.throws(() => resolve_args(['generate', '--root', '-v']));
     },
@@ -215,7 +214,6 @@ describe('common', () => {
 
   it(
     'assert_naming_convention names the naming convention in its error',
-    {todo: 'the message says "Invalid database flag value"'},
     () => {
       assert.throws(
         () => common.assert_naming_convention('kebab-case'),
