@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import {SQL, SQLStatement} from './template';
+import {SQL, SQLStatement, REGEXP_OPERATOR, REGEXP_OPERATOR_CI, RegexpPattern} from './template';
 import * as atom_types from '../types/atom';
 import * as where_types from '../types/where';
 import * as sql_types from '../types/sql';
@@ -74,9 +74,17 @@ export function insert<S extends atom_types.atom>({
       if (j > 0) query.append(', ');
       const col = columns[j];
       const rec = records[i];
-      if (rec && col) {
+      if (!rec || typeof rec !== 'object') {
+        throw new Error(`Invalid record at index ${i}: expected an object`);
+      }
+      if (col) {
+        // A column missing from this record gets its DEFAULT (NULL if none)
         const value = rec[col];
-        query.append(SQL`${value}`);
+        if (value === undefined) {
+          query.append('DEFAULT');
+        } else {
+          query.append(SQL`${value}`);
+        }
       }
     }
     query.append(')');
@@ -154,9 +162,10 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
         continue;
       }
       const subclauses = value.map(el => _where(el));
-      const op = key === '$and' ? ' AND ' : key === '$or' ? ' OR ' : ' NOR ';
+      // $nor is NOT (a OR b): SQL has no NOR operator
+      const op = key === '$and' ? ' AND ' : ' OR ';
 
-      let combined = new SQLStatement(['('], []);
+      let combined = new SQLStatement([key === '$nor' ? 'NOT (' : '('], []);
       const firstClause = subclauses[0];
       if (firstClause) {
         combined.append(firstClause);
@@ -174,12 +183,13 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
 
     // RegExp
     if (value instanceof RegExp) {
-      parts.push(new SQLStatement([`${_identifier(key, 'WHERE')} REGEXP `], []).append(SQL`${value.source}`));
+      parts.push(_regexp(_identifier(key, 'WHERE'), value));
       continue;
     }
 
-    // Filter operators: {age: {$gte: 18}}
-    if (value && typeof value === 'object' && !(value instanceof Date)) {
+    // Filter operators: {age: {$gte: 18}}. Only plain objects are operator
+    // maps: Date, Buffer, Uint8Array and arrays are values to compare.
+    if (_is_plain_object(value)) {
       if (Object.keys(value).length === 0) {
         throw new Error('Cannot compare to empty object value');
       }
@@ -188,7 +198,7 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
     }
 
     // Simple equality
-    parts.push(new SQLStatement([`${_identifier(key, 'WHERE')} = `], []).append(SQL`${value}`));
+    parts.push(_compare(_identifier(key, 'WHERE'), '=', value));
   }
 
   // Join with AND; an empty object matches every row
@@ -215,7 +225,7 @@ function _filter(column: string, operator: sql_types.Operator): SQLStatement {
   for (const [key, value] of Object.entries(operator)) {
     switch (key) {
       case '$eq':
-        parts.push(new SQLStatement([`${col} = `], []).append(SQL`${value}`));
+        parts.push(_compare(col, '=', value));
         break;
       case '$gt':
         parts.push(new SQLStatement([`${col} > `], []).append(SQL`${value}`));
@@ -230,7 +240,7 @@ function _filter(column: string, operator: sql_types.Operator): SQLStatement {
         parts.push(new SQLStatement([`${col} <= `], []).append(SQL`${value}`));
         break;
       case '$ne':
-        parts.push(new SQLStatement([`${col} <> `], []).append(SQL`${value}`));
+        parts.push(_compare(col, '<>', value));
         break;
       case '$in':
         // IN () is not valid SQL: an empty list matches no row
@@ -244,10 +254,19 @@ function _filter(column: string, operator: sql_types.Operator): SQLStatement {
         const suffix = value === true ? ' IS NOT NULL' : ' IS NULL';
         parts.push(new SQLStatement([`${col}${suffix}`], []));
         break;
-      case '$not':
-        const notClause = _filter(column, value);
-        parts.push(new SQLStatement([`${col} NOT (`], []).append(notClause).append(')'));
+      case '$not': {
+        // {$not: {$gt: 5}} or {$not: /re/}, as in MongoDB
+        let inner: SQLStatement;
+        if (value instanceof RegExp) {
+          inner = _regexp(col, value);
+        } else if (_is_plain_object(value) && Object.keys(value).length > 0) {
+          inner = _filter(column, value as sql_types.Operator);
+        } else {
+          throw new Error('Operator $not must have an operator object or a RegExp as value');
+        }
+        parts.push(new SQLStatement(['NOT ('], []).append(inner).append(')'));
         break;
+      }
       default:
         throw new Error(`Invalid filter operator: ${key}`);
     }
@@ -265,6 +284,47 @@ function _filter(column: string, operator: sql_types.Operator): SQLStatement {
     }
   }
   return result;
+}
+
+/**
+ * Build `col = ?` or `col <> ?`. A null value becomes IS NULL / IS NOT NULL,
+ * because `col = NULL` is never true in SQL.
+ */
+function _compare(col: string, op: '=' | '<>', value: unknown): SQLStatement {
+  if (value === null) {
+    return new SQLStatement([`${col} ${op === '=' ? 'IS NULL' : 'IS NOT NULL'}`], []);
+  }
+  return new SQLStatement([`${col} ${op} `], []).append(SQL`${value}`);
+}
+
+/**
+ * Build a regular expression match, case-sensitive unless the RegExp has the
+ * `i` flag, on both dialects (see RegexpPattern in template.ts). `g` and `y`
+ * do not change a match and are ignored; other flags have no equivalent with
+ * the same meaning and are rejected.
+ */
+function _regexp(col: string, re: RegExp): SQLStatement {
+  const unsupported = re.flags.replace(/[igy]/g, '');
+  if (unsupported) {
+    throw new Error(`Unsupported RegExp flags in WHERE: "${unsupported}"`);
+  }
+  const ignoreCase = re.flags.includes('i');
+  const op = ignoreCase ? REGEXP_OPERATOR_CI : REGEXP_OPERATOR;
+  return new SQLStatement([`${col} ${op} `], []).append(
+    SQL`${new RegexpPattern(re.source, ignoreCase)}`,
+  );
+}
+
+/**
+ * True for objects created by {} or Object.create(null): only these are
+ * operator maps in a where clause.
+ */
+function _is_plain_object(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 /**

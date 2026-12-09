@@ -69,16 +69,23 @@ export class MySQLAtomClient<S extends atom_types.mysql_atom> {
   }
 
   public async putAtoms(shapes: Partial<S>[]): Promise<any> {
-    const columns:(keyof S)[] = [];
-    if(!Array.isArray(shapes) || shapes.length < 1 || !shapes[0]){
+    if(!Array.isArray(shapes) || shapes.length < 1){
       return null;
     }
-    for(const [key, _] of Object.entries(shapes[0])){
-      columns.push(key as keyof S);
-    }
+    // Columns from every record: a key missing from one record gets the
+    // column DEFAULT there, and a key present only in a later record is kept.
+    const columns = new Set<keyof S>();
+    shapes.forEach((shape, i) => {
+      if(!shape || typeof shape !== 'object'){
+        throw new Error(`Invalid record at index ${i}: expected an object`);
+      }
+      for(const key of Object.keys(shape)){
+        columns.add(key as keyof S);
+      }
+    });
     const query = sql.build.insert({
       table: this.name,
-      columns,
+      columns: [...columns],
       records: shapes
     });
     const response = await this.client.exe(query);

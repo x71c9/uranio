@@ -18,6 +18,28 @@
  * @packageDocumentation
  */
 
+/**
+ * Placeholders for the regular expression operator, which differs between
+ * dialects. MySQL uses REGEXP for both, with the case rule in the pattern;
+ * PostgreSQL uses ~ (case-sensitive) and ~* (case-insensitive). The NUL
+ * characters keep them from matching any SQL written by hand.
+ */
+export const REGEXP_OPERATOR = '\u0000REGEXP\u0000';
+export const REGEXP_OPERATOR_CI = '\u0000REGEXP_CI\u0000';
+
+/**
+ * A regular expression pattern bound as a query value. MySQL compares with
+ * the collation of the column (case-insensitive for _ci collations), so
+ * mysql() prefixes (?-i) or (?i) to get the same result as PostgreSQL;
+ * postgres() binds the pattern as is.
+ */
+export class RegexpPattern {
+  constructor(
+    public readonly source: string,
+    public readonly ignoreCase: boolean,
+  ) {}
+}
+
 export class SQLStatement {
   private strings: string[];
   private values: any[];
@@ -32,8 +54,13 @@ export class SQLStatement {
    */
   mysql(): { sql: string; values: any[] } {
     return {
-      sql: this.strings.join('?'),
-      values: this.values,
+      sql: this.strings
+        .join('?')
+        .split(REGEXP_OPERATOR_CI).join('REGEXP')
+        .split(REGEXP_OPERATOR).join('REGEXP'),
+      values: this.values.map(v =>
+        v instanceof RegexpPattern ? (v.ignoreCase ? '(?i)' : '(?-i)') + v.source : v,
+      ),
     };
   }
 
@@ -44,10 +71,12 @@ export class SQLStatement {
     const sql = this.strings.reduce((prev, curr, i) => {
       if (i === 0) return curr;
       return prev + '$' + i + curr;
-    }, '');
+    }, '')
+      .split(REGEXP_OPERATOR_CI).join('~*')
+      .split(REGEXP_OPERATOR).join('~');
     return {
       sql,
-      values: this.values,
+      values: this.values.map(v => (v instanceof RegexpPattern ? v.source : v)),
     };
   }
 

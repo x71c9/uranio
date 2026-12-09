@@ -141,7 +141,7 @@ for (const [class_name, AtomClass] of implementations) {
     });
 
     describe('putAtoms', () => {
-      it('inserts every shape with the columns of the first one', async () => {
+      it('inserts every shape with the same columns', async () => {
         await atoms.putAtoms([
           {name: 'Ada', age: 36},
           {name: 'Alan', age: 41},
@@ -150,6 +150,19 @@ for (const [class_name, AtomClass] of implementations) {
           sql: 'INSERT INTO `people` (`name`, `age`) VALUES (?, ?), (?, ?)',
           values: ['Ada', 36, 'Alan', 41],
         });
+      });
+
+      it('uses the columns of every record, with DEFAULT where one is missing', async () => {
+        await atoms.putAtoms([{name: 'Ada'}, {name: 'Alan', age: 41}, {age: 50}]);
+        assert.deepStrictEqual(sent(), {
+          sql: 'INSERT INTO `people` (`name`, `age`) VALUES (?, DEFAULT), (?, ?), (DEFAULT, ?)',
+          values: ['Ada', 'Alan', 41, 50],
+        });
+      });
+
+      it('rejects a record that is not an object without querying', async () => {
+        await assert.rejects(() => atoms.putAtoms([{name: 'Ada'}, null as any]), /Invalid record at index 1/);
+        assert.equal(exe.mock.callCount(), 0);
       });
 
       it('returns null and does not query for an empty array', async () => {

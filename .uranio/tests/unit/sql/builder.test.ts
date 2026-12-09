@@ -115,7 +115,6 @@ describe('where: equality', () => {
 
   it(
     'compares with null through IS NULL',
-    {todo: 'today it produces `name` = ? with null, which never matches'},
     () => {
       assert.deepStrictEqual(where({name: null}), {
         sql: 'SELECT * FROM `t` WHERE `name` IS NULL',
@@ -197,7 +196,6 @@ describe('where: filter operators', () => {
 
   it(
     '$not negates the inner condition',
-    {todo: 'today it produces `age` NOT (`age` = ?), which is not valid SQL'},
     () => {
       assert.deepStrictEqual(where({age: {$not: {$eq: 18}}}), {
         sql: 'SELECT * FROM `t` WHERE NOT (`age` = ?)',
@@ -222,16 +220,16 @@ describe('where: filter operators', () => {
 });
 
 describe('where: RegExp', () => {
-  it('uses REGEXP with the pattern as a value', () => {
+  it('uses REGEXP with the pattern as a value, case-sensitive on MySQL too', () => {
+    // (?-i) overrides the case-insensitive _ci collation, as ~ in PostgreSQL
     assert.deepStrictEqual(where({name: /^Ad/}), {
       sql: 'SELECT * FROM `t` WHERE `name` REGEXP ?',
-      values: ['^Ad'],
+      values: ['(?-i)^Ad'],
     });
   });
 
   it(
     'keeps the case-insensitive flag',
-    {todo: 'the flags of the RegExp are dropped'},
     () => {
       // MySQL 8 (ICU) accepts the inline flag (?i)
       assert.deepStrictEqual(where({name: /^ad/i}), {
@@ -243,10 +241,17 @@ describe('where: RegExp', () => {
 
   it(
     'uses the PostgreSQL operator for PostgreSQL',
-    {todo: 'REGEXP is MySQL syntax; PostgreSQL needs ~ or ~*'},
     () => {
       const statement = build.select<Row>({table: 't', where: {name: /^Ad/}});
-      assert.match(statement.postgres().sql, /`name` ~ \$1/);
+      assert.deepStrictEqual(statement.postgres(), {
+        sql: 'SELECT * FROM `t` WHERE `name` ~ $1',
+        values: ['^Ad'],
+      });
+      const ci = build.select<Row>({table: 't', where: {name: /^ad/i}});
+      assert.deepStrictEqual(ci.postgres(), {
+        sql: 'SELECT * FROM `t` WHERE `name` ~* $1',
+        values: ['^ad'],
+      });
     },
   );
 });
@@ -279,7 +284,6 @@ describe('where: root operators', () => {
 
   it(
     '$nor negates the OR of the clauses',
-    {todo: 'today it joins the clauses with NOR, which is not SQL'},
     () => {
       assert.deepStrictEqual(where({$nor: [{name: 'Ada'}, {name: 'Alan'}]}), {
         sql: 'SELECT * FROM `t` WHERE NOT (`name` = ? OR `name` = ?)',
@@ -399,18 +403,23 @@ describe('insert', () => {
     assert.deepStrictEqual(mysql(statement).values, [36, 'Ada']);
   });
 
-  it('passes undefined for a column missing from a record', () => {
+  it('uses DEFAULT for a column missing from a record', () => {
     const statement = build.insert<Row>({
       table: 't',
       columns: ['name', 'age'],
       records: [{name: 'Ada', age: 36}, {name: 'Alan'}],
     });
-    assert.deepStrictEqual(mysql(statement).values, [
-      'Ada',
-      36,
-      'Alan',
-      undefined,
-    ]);
+    assert.deepStrictEqual(mysql(statement), {
+      sql: 'INSERT INTO `t` (`name`, `age`) VALUES (?, ?), (?, DEFAULT)',
+      values: ['Ada', 36, 'Alan'],
+    });
+  });
+
+  it('rejects a record that is not an object', () => {
+    assert.throws(
+      () => build.insert<Row>({table: 't', columns: ['name'], records: [{name: 'Ada'}, null as any]}),
+      /Invalid record at index 1/,
+    );
   });
 });
 
@@ -539,5 +548,61 @@ describe('empty lists and empty root operators', () => {
 
   it('an empty object inside a root operator matches every row', () => {
     assert.equal(where({$or: [{}, {id: 1}]}).sql, 'SELECT * FROM `t` WHERE (1 = 1 OR `id` = ?)');
+  });
+});
+
+describe('null, $not, RegExp and non-plain values', () => {
+  it('$eq null and $ne null become IS NULL and IS NOT NULL', () => {
+    assert.equal(where({name: {$eq: null}}).sql, 'SELECT * FROM `t` WHERE `name` IS NULL');
+    assert.equal(where({name: {$ne: null}}).sql, 'SELECT * FROM `t` WHERE `name` IS NOT NULL');
+  });
+
+  it('$not wraps a filter with several operators', () => {
+    assert.deepStrictEqual(where({age: {$not: {$gt: 5, $lt: 9}}}), {
+      sql: 'SELECT * FROM `t` WHERE NOT (`age` > ? AND `age` < ?)',
+      values: [5, 9],
+    });
+  });
+
+  it('$not accepts a RegExp', () => {
+    const statement = build.select<Row>({table: 't', where: {name: {$not: /^a/i}} as any});
+    assert.deepStrictEqual(statement.mysql(), {
+      sql: 'SELECT * FROM `t` WHERE NOT (`name` REGEXP ?)',
+      values: ['(?i)^a'],
+    });
+    assert.deepStrictEqual(statement.postgres(), {
+      sql: 'SELECT * FROM `t` WHERE NOT (`name` ~* $1)',
+      values: ['^a'],
+    });
+  });
+
+  it('$not with a plain value throws', () => {
+    assert.throws(() => where({age: {$not: 5}}), /Operator \$not must have/);
+  });
+
+  it('ignores the g and y flags and rejects flags without an SQL equivalent', () => {
+    assert.deepStrictEqual(where({name: /^a/gy}).values, ['(?-i)^a']);
+    for (const re of [/^a/m, /^a/s, /^a/u]) {
+      assert.throws(() => where({name: re}), /Unsupported RegExp flags/);
+    }
+  });
+
+  it('compares a Buffer as a value', () => {
+    const id = Buffer.from('00ff', 'hex');
+    assert.deepStrictEqual(where({id}), {
+      sql: 'SELECT * FROM `t` WHERE `id` = ?',
+      values: [id],
+    });
+  });
+
+  it('compares a Uint8Array and an array as values', () => {
+    const bytes = new Uint8Array([1, 2]);
+    assert.deepStrictEqual(where({id: bytes}).values, [bytes]);
+    assert.deepStrictEqual(where({tags: ['a', 'b']}).values, [['a', 'b']]);
+  });
+
+  it('treats an object without prototype as an operator map', () => {
+    const op = Object.assign(Object.create(null), {$gt: 1});
+    assert.equal(where({age: op}).sql, 'SELECT * FROM `t` WHERE `age` > ?');
   });
 });
