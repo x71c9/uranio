@@ -12,6 +12,12 @@
   "bin": {
     "uranio": "dist/bin.js"
   },
+  "files": [
+    "dist",
+    ".uranio/src",
+    ".uranio/tsconfig.json",
+    ".uranio/package.json"
+  ],
   "lint-staged": {
     "src/**/*.{js,ts,json}": [
       "npx prettier --write"
