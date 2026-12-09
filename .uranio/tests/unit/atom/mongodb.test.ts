@@ -3,6 +3,8 @@
  * Tests atom methods with mocked database connections
  */
 
+import {describe, it, beforeEach, mock} from 'node:test';
+import assert from 'node:assert/strict';
 import {MongoDBAtomClient} from '../../../src/atom/mongodb';
 import {ObjectId} from 'mongodb';
 
@@ -20,20 +22,20 @@ describe('MongoDBAtomClient', () => {
 
   beforeEach(() => {
     mockCollection = {
-      countDocuments: jest.fn(),
-      findOne: jest.fn(),
-      find: jest.fn(),
-      insertOne: jest.fn(),
-      insertMany: jest.fn(),
-      updateOne: jest.fn(),
-      updateMany: jest.fn(),
-      deleteOne: jest.fn(),
-      deleteMany: jest.fn(),
-      aggregate: jest.fn(),
+      countDocuments: mock.fn(),
+      findOne: mock.fn(),
+      find: mock.fn(),
+      insertOne: mock.fn(),
+      insertMany: mock.fn(),
+      updateOne: mock.fn(),
+      updateMany: mock.fn(),
+      deleteOne: mock.fn(),
+      deleteMany: mock.fn(),
+      aggregate: mock.fn(),
     };
 
     mockDb = {
-      collection: jest.fn().mockReturnValue(mockCollection),
+      collection: mock.fn(() => mockCollection),
     };
 
     atomClient = new MongoDBAtomClient(mockDb, 'test_collection');
@@ -41,37 +43,46 @@ describe('MongoDBAtomClient', () => {
 
   describe('countAtoms', () => {
     it('should count all atoms without WHERE clause', async () => {
-      mockCollection.countDocuments.mockResolvedValue(42);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 42);
 
       const count = await atomClient.countAtoms({});
 
-      expect(count).toBe(42);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith(undefined);
+      assert.equal(count, 42);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
+      assert.deepStrictEqual(
+        mockCollection.countDocuments.mock.calls[0].arguments,
+        [undefined],
+      );
     });
 
     it('should count atoms with simple WHERE clause', async () => {
-      mockCollection.countDocuments.mockResolvedValue(10);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 10);
 
       const count = await atomClient.countAtoms({where: {age: 25}});
 
-      expect(count).toBe(10);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith({age: 25});
+      assert.equal(count, 10);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
+      assert.deepStrictEqual(
+        mockCollection.countDocuments.mock.calls[0].arguments,
+        [{age: 25}],
+      );
     });
 
     it('should count atoms with comparison operators', async () => {
-      mockCollection.countDocuments.mockResolvedValue(5);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 5);
 
       const count = await atomClient.countAtoms({where: {age: {$gte: 18}}});
 
-      expect(count).toBe(5);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith({age: {$gte: 18}});
+      assert.equal(count, 5);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
+      assert.deepStrictEqual(
+        mockCollection.countDocuments.mock.calls[0].arguments,
+        [{age: {$gte: 18}}],
+      );
     });
 
     it('should count atoms with multiple WHERE conditions', async () => {
-      mockCollection.countDocuments.mockResolvedValue(3);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 3);
 
       const count = await atomClient.countAtoms({
         where: {
@@ -80,20 +91,20 @@ describe('MongoDBAtomClient', () => {
         },
       });
 
-      expect(count).toBe(3);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
+      assert.equal(count, 3);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
     });
 
     it('should return 0 when no documents match', async () => {
-      mockCollection.countDocuments.mockResolvedValue(0);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 0);
 
       const count = await atomClient.countAtoms({where: {name: 'NonExistent'}});
 
-      expect(count).toBe(0);
+      assert.equal(count, 0);
     });
 
     it('should count atoms with $in operator', async () => {
-      mockCollection.countDocuments.mockResolvedValue(15);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 15);
 
       const count = await atomClient.countAtoms({
         where: {
@@ -101,12 +112,12 @@ describe('MongoDBAtomClient', () => {
         },
       });
 
-      expect(count).toBe(15);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
+      assert.equal(count, 15);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
     });
 
     it('should count atoms with $or operator', async () => {
-      mockCollection.countDocuments.mockResolvedValue(20);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 20);
 
       const count = await atomClient.countAtoms({
         where: {
@@ -114,36 +125,38 @@ describe('MongoDBAtomClient', () => {
         },
       });
 
-      expect(count).toBe(20);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
+      assert.equal(count, 20);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
     });
 
     it('should handle large counts', async () => {
-      mockCollection.countDocuments.mockResolvedValue(1000000);
+      mockCollection.countDocuments.mock.mockImplementation(
+        async () => 1000000,
+      );
 
       const count = await atomClient.countAtoms({});
 
-      expect(count).toBe(1000000);
+      assert.equal(count, 1000000);
     });
 
     it('should convert string _id to ObjectId', async () => {
       const testId = '507f1f77bcf86cd799439011';
-      mockCollection.countDocuments.mockResolvedValue(1);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 1);
 
       const count = await atomClient.countAtoms({
         where: {_id: testId as any},
       });
 
-      expect(count).toBe(1);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
-      const callArgs = mockCollection.countDocuments.mock.calls[0][0];
-      expect(callArgs._id).toBeInstanceOf(ObjectId);
-      expect(callArgs._id.toString()).toBe(testId);
+      assert.equal(count, 1);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
+      const callArgs = mockCollection.countDocuments.mock.calls[0].arguments[0];
+      assert.ok(callArgs._id instanceof ObjectId);
+      assert.equal(callArgs._id.toString(), testId);
     });
 
     it('should handle ObjectId in nested where conditions', async () => {
       const testId = '507f1f77bcf86cd799439011';
-      mockCollection.countDocuments.mockResolvedValue(5);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 5);
 
       const count = await atomClient.countAtoms({
         where: {
@@ -151,17 +164,20 @@ describe('MongoDBAtomClient', () => {
         },
       });
 
-      expect(count).toBe(5);
-      expect(mockCollection.countDocuments).toHaveBeenCalledTimes(1);
+      assert.equal(count, 5);
+      assert.equal(mockCollection.countDocuments.mock.callCount(), 1);
     });
 
     it('should count with empty where object', async () => {
-      mockCollection.countDocuments.mockResolvedValue(100);
+      mockCollection.countDocuments.mock.mockImplementation(async () => 100);
 
       const count = await atomClient.countAtoms({where: {}});
 
-      expect(count).toBe(100);
-      expect(mockCollection.countDocuments).toHaveBeenCalledWith({});
+      assert.equal(count, 100);
+      assert.deepStrictEqual(
+        mockCollection.countDocuments.mock.calls[0].arguments,
+        [{}],
+      );
     });
   });
 });

@@ -3,6 +3,8 @@
  * Tests parameter conversion and query building
  */
 
+import {describe, it, beforeEach, afterEach} from 'node:test';
+import assert from 'node:assert/strict';
 import {PostgreSQLClient} from '../../../src/client/postgresql';
 import {SQLStatement} from '../../../src/sql/template';
 
@@ -24,39 +26,51 @@ describe('PostgreSQL Client', () => {
     });
 
     it('should convert named parameters to positional parameters', () => {
-      const sql = 'SELECT * FROM "users" WHERE "name" = :x0000 AND "age" = :x0001';
+      const sql =
+        'SELECT * FROM "users" WHERE "name" = :x0000 AND "age" = :x0001';
       const namedParams = {
         x0000: 'John',
         x0001: 30,
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
-      expect(result.query).toBe('SELECT * FROM "users" WHERE "name" = $1 AND "age" = $2');
-      expect(result.paramValues).toEqual(['John', 30]);
+      assert.equal(
+        result.query,
+        'SELECT * FROM "users" WHERE "name" = $1 AND "age" = $2',
+      );
+      assert.deepStrictEqual(result.paramValues, ['John', 30]);
     });
 
     it('should handle INSERT with duplicate Date values', () => {
       const now = new Date('2026-02-28T15:54:31.000Z');
-      const sql = 'INSERT INTO "bit" ("id", "created_at", "updated_at") VALUES (:x0000, :x0001, :x0002)';
+      const sql =
+        'INSERT INTO "bit" ("id", "created_at", "updated_at") VALUES (:x0000, :x0001, :x0002)';
       const namedParams = {
         x0000: '6e358feb-de2b-46b5-9046-29662d00e58a',
         x0001: now,
         x0002: now, // Same Date value as x0001
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
       // Each parameter should have its own index, even if values are the same
-      expect(result.query).toBe(
-        'INSERT INTO "bit" ("id", "created_at", "updated_at") VALUES ($1, $2, $3)'
+      assert.equal(
+        result.query,
+        'INSERT INTO "bit" ("id", "created_at", "updated_at") VALUES ($1, $2, $3)',
       );
-      expect(result.paramValues).toEqual([
+      assert.deepStrictEqual(result.paramValues, [
         '6e358feb-de2b-46b5-9046-29662d00e58a',
         now,
         now,
       ]);
-      expect(result.paramValues.length).toBe(3);
+      assert.equal(result.paramValues.length, 3);
     });
 
     it('should handle INSERT with all columns having duplicate Date values', () => {
@@ -75,28 +89,38 @@ describe('PostgreSQL Client', () => {
         x0008: 'fe54aaa4-830b-44c9-85a3-e54343feaf08',
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
       // Should create parameters $1 through $9 without skipping any
-      expect(result.query).toBe(
-        'INSERT INTO "bit" ("id", "modulo", "created_at", "updated_at", "content", "frequency", "timezone", "active", "owner") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)'
+      assert.equal(
+        result.query,
+        'INSERT INTO "bit" ("id", "modulo", "created_at", "updated_at", "content", "frequency", "timezone", "active", "owner") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
       );
-      expect(result.paramValues.length).toBe(9);
-      expect(result.paramValues[0]).toBe('6e358feb-de2b-46b5-9046-29662d00e58a');
-      expect(result.paramValues[1]).toBe(0);
-      expect(result.paramValues[2]).toBe(now);
-      expect(result.paramValues[3]).toBe(now);
-      expect(result.paramValues[4]).toBe('Bit numero 1');
-      expect(result.paramValues[5]).toBe(2);
-      expect(result.paramValues[6]).toBe('UTC');
-      expect(result.paramValues[7]).toBe(true);
-      expect(result.paramValues[8]).toBe('fe54aaa4-830b-44c9-85a3-e54343feaf08');
+      assert.equal(result.paramValues.length, 9);
+      assert.equal(
+        result.paramValues[0],
+        '6e358feb-de2b-46b5-9046-29662d00e58a',
+      );
+      assert.equal(result.paramValues[1], 0);
+      assert.equal(result.paramValues[2], now);
+      assert.equal(result.paramValues[3], now);
+      assert.equal(result.paramValues[4], 'Bit numero 1');
+      assert.equal(result.paramValues[5], 2);
+      assert.equal(result.paramValues[6], 'UTC');
+      assert.equal(result.paramValues[7], true);
+      assert.equal(
+        result.paramValues[8],
+        'fe54aaa4-830b-44c9-85a3-e54343feaf08',
+      );
 
       // Verify no $10 or higher parameter numbers are created
-      expect(result.query).not.toContain('$10');
+      assert.ok(!result.query.includes('$10'));
       // Verify all parameters $1-$9 are present
       for (let i = 1; i <= 9; i++) {
-        expect(result.query).toContain(`$${i}`);
+        assert.ok(result.query.includes(`$${i}`));
       }
     });
 
@@ -105,35 +129,77 @@ describe('PostgreSQL Client', () => {
       // running its values array through the named conversion sorted the
       // indexes as strings and swapped $3 with $11 on statements with eleven
       // or more parameters.
-      const columns = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11'];
-      const values = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11'];
+      const columns = [
+        'c1',
+        'c2',
+        'c3',
+        'c4',
+        'c5',
+        'c6',
+        'c7',
+        'c8',
+        'c9',
+        'c10',
+        'c11',
+      ];
+      const values = [
+        'v1',
+        'v2',
+        'v3',
+        'v4',
+        'v5',
+        'v6',
+        'v7',
+        'v8',
+        'v9',
+        'v10',
+        'v11',
+      ];
       const statement = new SQLStatement(
-        ['INSERT INTO `t` (' + columns.join(', ') + ') VALUES (', ...Array(10).fill(', '), ')'],
+        [
+          'INSERT INTO `t` (' + columns.join(', ') + ') VALUES (',
+          ...Array(10).fill(', '),
+          ')',
+        ],
         values,
       );
 
       const fromStatement = (client as any)._prepare(statement);
-      expect(fromStatement.query).toBe(
-        'INSERT INTO "t" (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)'
+      assert.equal(
+        fromStatement.query,
+        'INSERT INTO "t" (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
       );
-      expect(fromStatement.paramValues).toEqual(values);
+      assert.deepStrictEqual(fromStatement.paramValues, values);
 
-      const fromArray = (client as any)._prepare('SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11', values);
-      expect(fromArray.paramValues).toEqual(values);
+      const fromArray = (client as any)._prepare(
+        'SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11',
+        values,
+      );
+      assert.deepStrictEqual(fromArray.paramValues, values);
     });
 
     it('should handle duplicate string values', () => {
-      const sql = 'INSERT INTO "users" ("name", "email") VALUES (:x0000, :x0001)';
+      const sql =
+        'INSERT INTO "users" ("name", "email") VALUES (:x0000, :x0001)';
       const namedParams = {
         x0000: 'test@example.com',
         x0001: 'test@example.com', // Same value
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
-      expect(result.query).toBe('INSERT INTO "users" ("name", "email") VALUES ($1, $2)');
-      expect(result.paramValues).toEqual(['test@example.com', 'test@example.com']);
-      expect(result.paramValues.length).toBe(2);
+      assert.equal(
+        result.query,
+        'INSERT INTO "users" ("name", "email") VALUES ($1, $2)',
+      );
+      assert.deepStrictEqual(result.paramValues, [
+        'test@example.com',
+        'test@example.com',
+      ]);
+      assert.equal(result.paramValues.length, 2);
     });
 
     it('should handle duplicate number values', () => {
@@ -143,11 +209,17 @@ describe('PostgreSQL Client', () => {
         x0001: 100, // Same value
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
-      expect(result.query).toBe('INSERT INTO "config" ("min", "max") VALUES ($1, $2)');
-      expect(result.paramValues).toEqual([100, 100]);
-      expect(result.paramValues.length).toBe(2);
+      assert.equal(
+        result.query,
+        'INSERT INTO "config" ("min", "max") VALUES ($1, $2)',
+      );
+      assert.deepStrictEqual(result.paramValues, [100, 100]);
+      assert.equal(result.paramValues.length, 2);
     });
 
     it('should convert MySQL backticks to PostgreSQL double quotes', () => {
@@ -156,10 +228,13 @@ describe('PostgreSQL Client', () => {
         x0000: 'John',
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
-      expect(result.query).toBe('SELECT * FROM "users" WHERE "name" = $1');
-      expect(result.paramValues).toEqual(['John']);
+      assert.equal(result.query, 'SELECT * FROM "users" WHERE "name" = $1');
+      assert.deepStrictEqual(result.paramValues, ['John']);
     });
 
     it('should handle empty parameters', () => {
@@ -167,8 +242,8 @@ describe('PostgreSQL Client', () => {
 
       const result = (client as any)._convert_named_to_positional(sql, {});
 
-      expect(result.query).toBe('SELECT * FROM "users"');
-      expect(result.paramValues).toEqual([]);
+      assert.equal(result.query, 'SELECT * FROM "users"');
+      assert.deepStrictEqual(result.paramValues, []);
     });
 
     it('should handle undefined parameters', () => {
@@ -176,8 +251,8 @@ describe('PostgreSQL Client', () => {
 
       const result = (client as any)._convert_named_to_positional(sql);
 
-      expect(result.query).toBe('SELECT * FROM "users"');
-      expect(result.paramValues).toEqual([]);
+      assert.equal(result.query, 'SELECT * FROM "users"');
+      assert.deepStrictEqual(result.paramValues, []);
     });
 
     it('should maintain parameter order based on sorted keys', () => {
@@ -189,13 +264,17 @@ describe('PostgreSQL Client', () => {
         x0001: 30,
       };
 
-      const result = (client as any)._convert_named_to_positional(sql, namedParams);
+      const result = (client as any)._convert_named_to_positional(
+        sql,
+        namedParams,
+      );
 
       // Keys are sorted, so x0000, x0001, x0002
-      expect(result.query).toBe(
-        'INSERT INTO "users" ("id", "name", "age") VALUES ($3, $1, $2)'
+      assert.equal(
+        result.query,
+        'INSERT INTO "users" ("id", "name", "age") VALUES ($3, $1, $2)',
       );
-      expect(result.paramValues).toEqual(['John', 30, '123']);
+      assert.deepStrictEqual(result.paramValues, ['John', 30, '123']);
     });
   });
 });
