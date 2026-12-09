@@ -30,10 +30,15 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.995.0",
     "@aws-sdk/util-dynamodb": "^3.995.0",
-    "mongodb": "^7.1.0",
-    "mysql2": "^3.17.5",
+    "mongodb": "^7.10.0",
+    "mysql2": "^3.26.4",
     "pg": "^8.18.0",
     "uranio": "1.4.6",
     "w3i": "^0.3.2"
+  },
+  "overrides": {
+    "test-exclude": "^8.0.0",
+    "glob": "^15.0.3",
+    "minimatch": "^11.0.12"
   }
 }

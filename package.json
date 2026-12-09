@@ -64,8 +64,8 @@
   "peerDependencies": {
     "@aws-sdk/client-dynamodb": ">=3.969.0",
     "@aws-sdk/util-dynamodb": ">=3.969.0",
-    "mongodb": ">=7.0.0",
-    "mysql2": ">=3.16.0"
+    "mongodb": ">=7.8.0",
+    "mysql2": ">=3.23.1"
   },
   "peerDependenciesMeta": {
     "mongodb": {
