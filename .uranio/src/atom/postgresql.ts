@@ -85,6 +85,10 @@ export class PostgreSQLAtomClient<S extends atom_types.postgresql_atom> {
     return response;
   }
 
+  /**
+   * Update the rows that match `where`.
+   * A missing or empty `where` updates every row, like MongoDB updateMany({}).
+   */
   public async updateAtoms(
     atom: Partial<S>,
     where?: where_types.Where<S>,
@@ -98,6 +102,10 @@ export class PostgreSQLAtomClient<S extends atom_types.postgresql_atom> {
     return response;
   }
 
+  /**
+   * Delete the rows that match `where`.
+   * An empty `where` deletes every row, like MongoDB deleteMany({}).
+   */
   public async deleteAtoms(where: where_types.Where<S>): Promise<any> {
     const query = sql.build.del({
       table: this.name,

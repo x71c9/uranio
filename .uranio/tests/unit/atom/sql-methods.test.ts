@@ -167,7 +167,7 @@ for (const [class_name, AtomClass] of implementations) {
       it('updates the given columns of the matching rows', async () => {
         await atoms.updateAtoms({age: 37}, {name: 'Ada'});
         assert.deepStrictEqual(sent(), {
-          sql: 'UPDATE `people` SET age = ? WHERE `name` = ?',
+          sql: 'UPDATE `people` SET `age` = ? WHERE `name` = ?',
           values: [37, 'Ada'],
         });
       });
@@ -175,7 +175,7 @@ for (const [class_name, AtomClass] of implementations) {
       it('updates every row without where', async () => {
         await atoms.updateAtoms({age: 0});
         assert.deepStrictEqual(sent(), {
-          sql: 'UPDATE `people` SET age = ?',
+          sql: 'UPDATE `people` SET `age` = ?',
           values: [0],
         });
       });

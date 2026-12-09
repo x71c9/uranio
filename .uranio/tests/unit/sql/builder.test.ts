@@ -126,7 +126,6 @@ describe('where: equality', () => {
 
   it(
     'rejects a column name that would break out of the backticks',
-    {todo: 'column names are not validated'},
     () => {
       assert.throws(() => where({'name` = 1 OR 1=1 -- ': 'x'}));
     },
@@ -174,7 +173,6 @@ describe('where: filter operators', () => {
 
   it(
     '$in with an empty array matches no row',
-    {todo: 'today it leaves `WHERE ` with nothing after it'},
     () => {
       assert.deepStrictEqual(where({id: {$in: []}}), {
         sql: 'SELECT * FROM `t` WHERE 1 = 0',
@@ -424,7 +422,7 @@ describe('update', () => {
       where: {id: 1},
     });
     assert.deepStrictEqual(mysql(statement), {
-      sql: 'UPDATE `t` SET name = ?, age = ? WHERE `id` = ?',
+      sql: 'UPDATE `t` SET `name` = ?, `age` = ? WHERE `id` = ?',
       values: ['Ada', 37, 1],
     });
   });
@@ -432,14 +430,13 @@ describe('update', () => {
   it('updates every row without where', () => {
     const statement = build.update<Row>({table: 't', update: {active: false}});
     assert.deepStrictEqual(mysql(statement), {
-      sql: 'UPDATE `t` SET active = ?',
+      sql: 'UPDATE `t` SET `active` = ?',
       values: [false],
     });
   });
 
   it(
     'quotes the column names in SET',
-    {todo: 'SET column names have no backticks and are not validated'},
     () => {
       const statement = build.update<Row>({table: 't', update: {name: 'Ada'}});
       assert.equal(mysql(statement).sql, 'UPDATE `t` SET `name` = ?');
@@ -465,12 +462,82 @@ describe('del', () => {
     });
   });
 
-  it('leaves an incomplete WHERE with an empty where object', () => {
-    // Current behavior: the database rejects the statement, so an empty
-    // filter never deletes every row by mistake.
+  it('deletes every row with an empty where object, like MongoDB', () => {
     assert.deepStrictEqual(mysql(build.del<Row>({table: 't', where: {}})), {
-      sql: 'DELETE FROM `t` WHERE ',
+      sql: 'DELETE FROM `t`',
       values: [],
     });
+  });
+});
+
+describe('identifiers', () => {
+  // Keys of where, update and insert objects may come from untrusted input
+  // (a request body): a key must never change the shape of the statement.
+  const hostile = "name` = 'x' OR 1=1 OR `name";
+
+  it('rejects a hostile table name', () => {
+    assert.throws(() => build.select<Row>({table: 't` WHERE 1=1 -- '}), /Invalid table name/);
+    assert.throws(() => build.del<Row>({table: 'a b'}), /Invalid table name/);
+  });
+
+  it('rejects a hostile column in where, also inside root and filter operators', () => {
+    assert.throws(() => where({[hostile]: 'x'}), /Invalid column name in WHERE/);
+    assert.throws(() => where({[hostile]: {$gt: 1}}), /Invalid column name in WHERE/);
+    assert.throws(() => where({[hostile]: /x/}), /Invalid column name in WHERE/);
+    assert.throws(() => where({$or: [{name: 'a'}, {$and: [{[hostile]: 1}]}]}), /Invalid column name in WHERE/);
+  });
+
+  it('rejects a hostile column in SET, including a subquery', () => {
+    for (const key of ['price = 0, name', 'name = (SELECT CURRENT_USER()), age', 'name`']) {
+      assert.throws(
+        () => build.update<Row>({table: 't', update: {[key]: 1} as any}),
+        /Invalid column name in SET/,
+      );
+    }
+  });
+
+  it('rejects a hostile column in INSERT', () => {
+    assert.throws(
+      () => build.insert<Row>({table: 't', columns: ['name`) VALUES (1) -- ' as any], records: [{}]}),
+      /Invalid column name in INSERT/,
+    );
+  });
+
+  it('keeps camelCase columns in SET for PostgreSQL', () => {
+    const statement = build.update<{createdAt: Date}>({table: 't', update: {createdAt: new Date(0)}});
+    assert.equal(statement.postgres().sql, 'UPDATE `t` SET `createdAt` = $1');
+  });
+
+  it('throws on an empty update object', () => {
+    assert.throws(() => build.update<Row>({table: 't', update: {}}), /Nothing to update/);
+  });
+});
+
+describe('empty lists and empty root operators', () => {
+  it('$in [] combined with another operator still matches no row', () => {
+    assert.deepStrictEqual(where({age: {$in: [], $lt: 30}}), {
+      sql: 'SELECT * FROM `t` WHERE 1 = 0 AND `age` < ?',
+      values: [30],
+    });
+  });
+
+  it('$nin [] excludes no row', () => {
+    assert.deepStrictEqual(where({id: {$nin: []}}), {
+      sql: 'SELECT * FROM `t` WHERE 1 = 1',
+      values: [],
+    });
+  });
+
+  it('$in with a value that is not an array throws', () => {
+    assert.throws(() => where({id: {$in: 3}}), /Operator IN must have an Array as value/);
+  });
+
+  it('$and [] matches every row and $or [] matches none', () => {
+    assert.equal(where({$and: []}).sql, 'SELECT * FROM `t` WHERE 1 = 1');
+    assert.equal(where({$or: []}).sql, 'SELECT * FROM `t` WHERE 1 = 0');
+  });
+
+  it('an empty object inside a root operator matches every row', () => {
+    assert.equal(where({$or: [{}, {id: 1}]}).sql, 'SELECT * FROM `t` WHERE (1 = 1 OR `id` = ?)');
   });
 });

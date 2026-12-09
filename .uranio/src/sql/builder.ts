@@ -33,13 +33,9 @@ export function select<S extends atom_types.atom>({
 }): SQLStatement {
   // Start with SELECT columns FROM table
   const cols = projection.join(', ');
-  let query = new SQLStatement([`SELECT ${cols} FROM \`${table}\``], []);
+  let query = new SQLStatement([`SELECT ${cols} FROM ${_identifier(table, 'table')}`], []);
 
-  // Add WHERE clause
-  if (where && Object.keys(where).length > 0) {
-    const whereStmt = _where(where);
-    query.append(' WHERE ').append(whereStmt);
-  }
+  _append_where(query, where);
 
   // Add ORDER BY
   if (order && Object.keys(order).length > 0) {
@@ -66,8 +62,8 @@ export function insert<S extends atom_types.atom>({
   columns: (keyof S)[];
   records: Partial<S>[];
 }): SQLStatement {
-  const colNames = columns.map(c => `\`${String(c)}\``).join(', ');
-  let query = new SQLStatement([`INSERT INTO \`${table}\` (${colNames}) VALUES `], []);
+  const colNames = columns.map(c => _identifier(String(c), 'INSERT')).join(', ');
+  let query = new SQLStatement([`INSERT INTO ${_identifier(table, 'table')} (${colNames}) VALUES `], []);
 
   // Add each record as (?, ?, ?) with actual values
   for (let i = 0; i < records.length; i++) {
@@ -101,23 +97,23 @@ export function update<S extends atom_types.atom>({
   update: Partial<S>;
   where?: where_types.Where<S>;
 }): SQLStatement {
-  let query = new SQLStatement([`UPDATE \`${table}\` SET `], []);
+  let query = new SQLStatement([`UPDATE ${_identifier(table, 'table')} SET `], []);
 
   // Add SET clause
   const keys = Object.keys(update);
+  if (keys.length === 0) {
+    throw new Error('Nothing to update: the update object is empty');
+  }
   for (let i = 0; i < keys.length; i++) {
     if (i > 0) query.append(', ');
     const key = keys[i];
     if (key) {
       const value = (update as any)[key];
-      query.append(`${key} = `).append(SQL`${value}`);
+      query.append(`${_identifier(key, 'SET')} = `).append(SQL`${value}`);
     }
   }
 
-  // Add WHERE clause
-  if (where) {
-    query.append(' WHERE ').append(_where(where));
-  }
+  _append_where(query, where);
 
   return query;
 }
@@ -132,11 +128,9 @@ export function del<S extends atom_types.atom>({
   table: string;
   where?: where_types.Where<S>;
 }): SQLStatement {
-  let query = new SQLStatement([`DELETE FROM \`${table}\``], []);
+  let query = new SQLStatement([`DELETE FROM ${_identifier(table, 'table')}`], []);
 
-  if (where) {
-    query.append(' WHERE ').append(_where(where));
-  }
+  _append_where(query, where);
 
   return query;
 }
@@ -154,6 +148,11 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
         throw new Error(`Root operator '${key}' must have an Array as value`);
       }
 
+      if (value.length === 0) {
+        // No clause: $and and $nor match every row, $or matches none.
+        parts.push(new SQLStatement([key === '$or' ? '1 = 0' : '1 = 1'], []));
+        continue;
+      }
       const subclauses = value.map(el => _where(el));
       const op = key === '$and' ? ' AND ' : key === '$or' ? ' OR ' : ' NOR ';
 
@@ -175,7 +174,7 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
 
     // RegExp
     if (value instanceof RegExp) {
-      parts.push(new SQLStatement([`\`${key}\` REGEXP `], []).append(SQL`${value.source}`));
+      parts.push(new SQLStatement([`${_identifier(key, 'WHERE')} REGEXP `], []).append(SQL`${value.source}`));
       continue;
     }
 
@@ -189,12 +188,12 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
     }
 
     // Simple equality
-    parts.push(new SQLStatement([`\`${key}\` = `], []).append(SQL`${value}`));
+    parts.push(new SQLStatement([`${_identifier(key, 'WHERE')} = `], []).append(SQL`${value}`));
   }
 
-  // Join with AND
+  // Join with AND; an empty object matches every row
   if (parts.length === 0) {
-    return new SQLStatement([''], []);
+    return new SQLStatement(['1 = 1'], []);
   }
   let result = parts[0]!;
   for (let i = 1; i < parts.length; i++) {
@@ -210,57 +209,44 @@ function _where<S extends atom_types.atom>(where: where_types.Where<S>): SQLStat
  * Build filter operators like {$gte: 18, $lte: 65}
  */
 function _filter(column: string, operator: sql_types.Operator): SQLStatement {
+  const col = _identifier(column, 'WHERE');
   const parts: SQLStatement[] = [];
 
   for (const [key, value] of Object.entries(operator)) {
     switch (key) {
       case '$eq':
-        parts.push(new SQLStatement([`\`${column}\` = `], []).append(SQL`${value}`));
+        parts.push(new SQLStatement([`${col} = `], []).append(SQL`${value}`));
         break;
       case '$gt':
-        parts.push(new SQLStatement([`\`${column}\` > `], []).append(SQL`${value}`));
+        parts.push(new SQLStatement([`${col} > `], []).append(SQL`${value}`));
         break;
       case '$gte':
-        parts.push(new SQLStatement([`\`${column}\` >= `], []).append(SQL`${value}`));
+        parts.push(new SQLStatement([`${col} >= `], []).append(SQL`${value}`));
         break;
       case '$lt':
-        parts.push(new SQLStatement([`\`${column}\` < `], []).append(SQL`${value}`));
+        parts.push(new SQLStatement([`${col} < `], []).append(SQL`${value}`));
         break;
       case '$lte':
-        parts.push(new SQLStatement([`\`${column}\` <= `], []).append(SQL`${value}`));
+        parts.push(new SQLStatement([`${col} <= `], []).append(SQL`${value}`));
         break;
       case '$ne':
-        parts.push(new SQLStatement([`\`${column}\` <> `], []).append(SQL`${value}`));
+        parts.push(new SQLStatement([`${col} <> `], []).append(SQL`${value}`));
         break;
       case '$in':
-        if (Array.isArray(value) && value.length > 0) {
-          let stmt = new SQLStatement([`\`${column}\` IN (`], []);
-          stmt.append(SQL`${value[0]}`);
-          for (let i = 1; i < value.length; i++) {
-            stmt.append(', ').append(SQL`${value[i]}`);
-          }
-          stmt.append(')');
-          parts.push(stmt);
-        }
+        // IN () is not valid SQL: an empty list matches no row
+        parts.push(_list(col, 'IN', value, '1 = 0'));
         break;
       case '$nin':
-        if (Array.isArray(value) && value.length > 0) {
-          let stmt = new SQLStatement([`\`${column}\` NOT IN (`], []);
-          stmt.append(SQL`${value[0]}`);
-          for (let i = 1; i < value.length; i++) {
-            stmt.append(', ').append(SQL`${value[i]}`);
-          }
-          stmt.append(')');
-          parts.push(stmt);
-        }
+        // NOT IN () is not valid SQL: an empty list excludes no row
+        parts.push(_list(col, 'NOT IN', value, '1 = 1'));
         break;
       case '$exists':
         const suffix = value === true ? ' IS NOT NULL' : ' IS NULL';
-        parts.push(new SQLStatement([`\`${column}\`${suffix}`], []));
+        parts.push(new SQLStatement([`${col}${suffix}`], []));
         break;
       case '$not':
         const notClause = _filter(column, value);
-        parts.push(new SQLStatement([`\`${column}\` NOT (`], []).append(notClause).append(')'));
+        parts.push(new SQLStatement([`${col} NOT (`], []).append(notClause).append(')'));
         break;
       default:
         throw new Error(`Invalid filter operator: ${key}`);
@@ -282,22 +268,68 @@ function _filter(column: string, operator: sql_types.Operator): SQLStatement {
 }
 
 /**
+ * Build `col IN (?, ?)` or `col NOT IN (?, ?)`; an empty list gives `empty`
+ */
+function _list(col: string, op: 'IN' | 'NOT IN', value: unknown, empty: string): SQLStatement {
+  if (!Array.isArray(value)) {
+    throw new Error(`Operator ${op} must have an Array as value`);
+  }
+  if (value.length === 0) {
+    return new SQLStatement([empty], []);
+  }
+  const stmt = new SQLStatement([`${col} ${op} (`], []);
+  stmt.append(SQL`${value[0]}`);
+  for (let i = 1; i < value.length; i++) {
+    stmt.append(', ').append(SQL`${value[i]}`);
+  }
+  return stmt.append(')');
+}
+
+/**
+ * Append ` WHERE ...` when the where object has at least one key.
+ * An empty or missing where object matches every row, like MongoDB.
+ */
+function _append_where<S extends atom_types.atom>(
+  query: SQLStatement,
+  where?: where_types.Where<S>,
+): void {
+  if (where && Object.keys(where).length > 0) {
+    query.append(' WHERE ').append(_where(where));
+  }
+}
+
+const VALID_IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+/**
+ * Validate a table or column name and quote it with backticks.
+ * Names come from object keys, which may come from untrusted input: anything
+ * outside [a-zA-Z0-9_] is rejected, so a name cannot break out of the quotes.
+ */
+function _identifier(name: string, context: 'table' | 'INSERT' | 'SET' | 'WHERE' | 'ORDER BY'): string {
+  if (!VALID_IDENTIFIER.test(name)) {
+    throw new Error(
+      context === 'table'
+        ? `Invalid table name: "${name}"`
+        : `Invalid column name in ${context}: "${name}"`,
+    );
+  }
+  return `\`${name}\``;
+}
+
+/**
  * Build ORDER BY clause (returns plain string - no params)
  */
 function _orderBy(order: sql_types.OrderBy): string {
-  const VALID_COLUMN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
   const VALID_DIR = ['asc', 'desc'];
 
   const parts: string[] = [];
   for (const [col, dir] of Object.entries(order)) {
-    if (!VALID_COLUMN.test(col)) {
-      throw new Error(`Invalid column name in ORDER BY: "${col}"`);
-    }
+    const quoted = _identifier(col, 'ORDER BY');
     const normalized = dir.toLowerCase();
     if (!VALID_DIR.includes(normalized)) {
       throw new Error(`Invalid direction in ORDER BY: "${dir}"`);
     }
-    parts.push(`\`${col}\` ${normalized.toUpperCase()}`);
+    parts.push(`${quoted} ${normalized.toUpperCase()}`);
   }
 
   return ` ORDER BY ${parts.join(', ')}`;
