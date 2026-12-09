@@ -91,8 +91,7 @@ export class MongoDBAtomClient<S extends atom_types.mongodb_atom> {
     atom: Partial<S>;
   }): Promise<mongodb.UpdateResult> {
     where = _instance_object_id(where);
-    // atom = _remove_id(atom) as Partial<S>;
-    atom = _replace_string_id_to_object_id(atom) as Partial<S>;
+    atom = _without_id(atom);
     const response_update = await this.collection.updateOne(
       where as mongodb.Filter<S>,
       {$set: atom}
@@ -108,8 +107,7 @@ export class MongoDBAtomClient<S extends atom_types.mongodb_atom> {
     atom: Partial<S>;
   }): Promise<mongodb.UpdateResult> {
     where = _instance_object_id(where);
-    // atom = _remove_id(atom) as Partial<S>;
-    atom = _replace_string_id_to_object_id(atom) as Partial<S>;
+    atom = _without_id(atom);
     const response_update = await this.collection.updateMany(
       where as mongodb.Filter<S>,
       {$set: atom}
@@ -188,28 +186,90 @@ export class MongoDBAtomClient<S extends atom_types.mongodb_atom> {
 //   return atom as atom_types.Shape<A>;
 // }
 
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+const ID_OPERATORS = ['$eq', '$ne', '$in', '$nin'];
+
+/**
+ * A 24-character hex string becomes an ObjectId; any other value, including
+ * a string _id that is not an ObjectId (a UUID, a slug), is kept as is.
+ */
+function _to_object_id(value: unknown): unknown {
+  return typeof value === 'string' && OBJECT_ID_HEX.test(value)
+    ? new ObjectId(value)
+    : value;
+}
+
+function _is_plain_object(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Convert the value of an `_id` filter: a string, or an operator object
+ * such as {$in: [...]} or {$ne: '...'}.
+ */
+function _convert_id_filter(value: unknown): unknown {
+  if (!_is_plain_object(value)) {
+    return _to_object_id(value);
+  }
+  const out: Record<string, unknown> = {};
+  for (const [op, operand] of Object.entries(value)) {
+    out[op] = !ID_OPERATORS.includes(op)
+      ? operand
+      : Array.isArray(operand)
+        ? operand.map(_to_object_id)
+        : _to_object_id(operand);
+  }
+  return out;
+}
+
+/**
+ * Copy of an atom with a string `_id` converted to ObjectId. The atom of the
+ * caller is not modified.
+ */
 function _replace_string_id_to_object_id<A extends atom_types.mongodb_atom>(
   atom: any
 ): Partial<A> {
-  if (atom._id && typeof atom._id === 'string') {
-    atom._id = new ObjectId(atom._id) as any;
+  if (!atom || typeof atom !== 'object' || !('_id' in atom)) {
+    return atom;
   }
-  return atom;
+  return {...atom, _id: _to_object_id(atom._id)};
 }
 
+/**
+ * Copy of an atom for $set: `_id` is immutable in MongoDB, and $set on it
+ * fails for every document whose _id differs, so it is left out.
+ */
+function _without_id<A extends atom_types.mongodb_atom>(atom: Partial<A>): Partial<A> {
+  const {_id, ...rest} = atom as any;
+  return rest;
+}
+
+/**
+ * Copy of a where object with string `_id` values converted to ObjectId,
+ * also inside $eq, $ne, $in, $nin, root operators and nested objects. The
+ * where object of the caller is not modified.
+ */
 function _instance_object_id<A extends atom_types.mongodb_atom>(
   where?: where_types.Where<A>
 ): where_types.Where<A> | undefined {
   if (!where) {
     return where;
   }
-  for (let [key, value] of Object.entries(where)) {
-    if (key === '_id' && typeof value === 'string') {
-      where['_id'] = new ObjectId(value) as any;
-    }
-    if (value && typeof value === 'object') {
-      value = _instance_object_id(value);
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(where)) {
+    if (key === '_id') {
+      out[key] = _convert_id_filter(value);
+    } else if (Array.isArray(value)) {
+      out[key] = value.map(el => (_is_plain_object(el) ? _instance_object_id(el as any) : el));
+    } else if (_is_plain_object(value)) {
+      out[key] = _instance_object_id(value as any);
+    } else {
+      out[key] = value;
     }
   }
-  return where;
+  return out as where_types.Where<A>;
 }

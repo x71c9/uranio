@@ -121,7 +121,6 @@ describe('MongoDBAtomClient methods', () => {
 
     it(
       'converts string _id values inside $in',
-      {todo: 'only a direct string _id is converted'},
       async () => {
         await products.getAtoms({where: {_id: {$in: [ID, OTHER_ID]} as any}});
         const [filter] = args(collection.find);
@@ -133,7 +132,6 @@ describe('MongoDBAtomClient methods', () => {
 
     it(
       'does not modify the where object of the caller',
-      {todo: 'the where object is converted in place'},
       async () => {
         const where = {_id: ID as any};
         await products.getAtoms({where});
@@ -193,6 +191,44 @@ describe('MongoDBAtomClient methods', () => {
         {price: {$lt: 5}},
         {$set: {price: 5}},
       ]);
+    });
+  });
+
+  describe('_id handling', () => {
+    it('leaves _id out of $set, so an atom read with getAtom can be saved back', async () => {
+      const atom = {_id: new ObjectId(ID), title: 'Mug', price: 6};
+      await products.updateAtoms({where: {title: 'Mug'}, atom});
+      const [, update] = args(collection.updateMany);
+      assert.deepStrictEqual(update, {$set: {title: 'Mug', price: 6}});
+      assert.ok(atom._id instanceof ObjectId, 'the atom of the caller keeps its _id');
+    });
+
+    it('keeps a string _id that is not an ObjectId', async () => {
+      await products.getAtom({where: {_id: 'user-42' as any}});
+      const [filter] = args(collection.findOne);
+      assert.equal(filter._id, 'user-42');
+    });
+
+    it('converts string _id values inside $ne and $nin', async () => {
+      await products.getAtoms({where: {_id: {$ne: ID, $nin: [OTHER_ID, 'slug']}} as any});
+      const [filter] = args(collection.find);
+      assert.ok(filter._id.$ne instanceof ObjectId);
+      assert.ok(filter._id.$nin[0] instanceof ObjectId);
+      assert.equal(filter._id.$nin[1], 'slug');
+    });
+
+    it('does not modify the atom passed to putAtom', async () => {
+      const atom = {_id: ID, title: 'Mug', price: 5} as any;
+      await products.putAtom(atom);
+      assert.equal(atom._id, ID);
+      const [document] = args(collection.insertOne);
+      assert.ok(document._id instanceof ObjectId);
+    });
+
+    it('inserts a string _id that is not an ObjectId as is', async () => {
+      await products.putAtom({_id: 'user-42', title: 'Mug', price: 5} as any);
+      const [document] = args(collection.insertOne);
+      assert.equal(document._id, 'user-42');
     });
   });
 
