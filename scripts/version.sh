@@ -65,10 +65,31 @@ if ! npm whoami --loglevel=error > /dev/null 2>&1; then
 fi
 echo "Logged in to npm as: $(npm whoami --loglevel=error)"
 
+# Run a step with its output in a log file; print one summary line, or the
+# whole log and stop when the step fails. Tests marked `todo` (known issues)
+# are counted in the summary and do not fail a step.
+run_step() {
+  local name=$1
+  shift
+  local log
+  log=$(mktemp)
+  if "$@" > "$log" 2>&1; then
+    local summary
+    summary=$(sed -n 's/^ℹ \(pass\|fail\|todo\) \([0-9]*\)$/\1 \2/p' "$log" | paste -sd ' ' -)
+    echo "  ok    $name${summary:+ ($summary)}"
+    rm -f "$log"
+  else
+    cat "$log"
+    echo
+    echo "Error: step failed: $name (log: $log)"
+    exit 1
+  fi
+}
+
 echo "Building and testing..."
-npm run .uranio:dev:.uranio
-npm test
-npm --prefix .uranio test
+run_step "build .uranio" npm run .uranio:dev:.uranio
+run_step "build and golden tests" npm test
+run_step ".uranio unit tests" npm --prefix .uranio test
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "Error: the build changed tracked files. Commit them before releasing."
