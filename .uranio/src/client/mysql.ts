@@ -16,20 +16,31 @@ export type MySQLClientParams = {
   timezone?: string;
 };
 
+/**
+ * MySQL has no boolean type: BOOLEAN is TINYINT(1) and comes back as 0 or 1.
+ * TINYINT(1) columns are returned as booleans, as the boolean fields of the
+ * atom types declare; every other column keeps the default conversion.
+ */
+function _boolean_type_cast(field: any, next: () => unknown): unknown {
+  if (field.type === 'TINY' && field.length === 1) {
+    const value = next();
+    return value === null ? null : Number(value) !== 0;
+  }
+  return next();
+}
+
 export class MySQLClient {
   public pool?: mysql.Pool;
   public mainConnection: mysql.Connection | undefined;
   protected uri: string;
   protected timezone: string;
+  protected usePool: boolean;
   constructor(params: MySQLClientParams) {
     this.uri = params.uri;
     this.timezone = params.timezone || '+00:00';
-    if (params.usePool === true) {
-      this.pool = mysql.createPool({
-        uri: params.uri,
-        namedPlaceholders: true,
-        timezone: this.timezone,
-      });
+    this.usePool = params.usePool === true;
+    if (this.usePool) {
+      this.pool = this._create_pool();
     }
   }
   public async exe(sql: string | SQLStatement, values?: any): Promise<any[]> {
@@ -40,6 +51,10 @@ export class MySQLClient {
     }
 
     log_query(sql, values);
+    if (!this.pool && this.usePool) {
+      // The pool was ended by disconnect(): open a new one
+      this.pool = this._create_pool();
+    }
     if (this.pool) {
       return await this._execute_from_pool_connection(sql, values);
     }
@@ -57,13 +72,30 @@ export class MySQLClient {
       uri: this.uri,
       namedPlaceholders: true,
       timezone: this.timezone,
+      typeCast: _boolean_type_cast,
     });
     log.debug(`Connected to MySQL database`);
   }
+  /**
+   * Close the connection and the pool. A later exe() connects again.
+   */
   public async disconnect() {
     log.trace(`Disconnecting from MySQL database...`);
-    await this.mainConnection?.end();
+    const connection = this.mainConnection;
+    const pool = this.pool;
+    this.mainConnection = undefined;
+    this.pool = undefined;
+    await connection?.end();
+    await pool?.end();
     log.debug(`Disconnected from MySQL database`);
+  }
+  private _create_pool(): mysql.Pool {
+    return mysql.createPool({
+      uri: this.uri,
+      namedPlaceholders: true,
+      timezone: this.timezone,
+      typeCast: _boolean_type_cast,
+    });
   }
   private async _execute_from_pool_connection(sql: string, values?: any) {
     if (!this.pool) {

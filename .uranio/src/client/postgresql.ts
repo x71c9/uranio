@@ -19,17 +19,24 @@ export class PostgreSQLClient {
   public pool?: Pool;
   public mainConnection: PoolClient | undefined;
   protected uri: string;
+  protected usePool: boolean;
+  // Without usePool: a private pool of one connection that holds
+  // mainConnection, so `pool` stays unset and exe() uses mainConnection.
+  private _single_pool?: Pool;
   constructor(params: PostgreSQLClientParams) {
     this.uri = params.uri;
-    if (params.usePool === true) {
-      this.pool = new Pool({
-        connectionString: params.uri,
-      });
+    this.usePool = params.usePool === true;
+    if (this.usePool) {
+      this.pool = new Pool({connectionString: this.uri});
     }
   }
   public async exe(sql: string | SQLStatement, values?: any): Promise<any[]> {
     const {query, paramValues} = this._prepare(sql, values);
     log_query(query, paramValues);
+    if (!this.pool && this.usePool) {
+      // The pool was ended by disconnect(): open a new one
+      this.pool = new Pool({connectionString: this.uri});
+    }
     if (this.pool) {
       return await this._execute_from_pool_connection(query, paramValues);
     }
@@ -66,23 +73,33 @@ export class PostgreSQLClient {
   }
   public async connect() {
     log.trace(`Connecting to PostgreSQL database...`);
-    if (!this.pool) {
-      this.pool = new Pool({
-        connectionString: this.uri,
-      });
+    if (this.usePool) {
+      // Queries take a connection from the pool each time
+      if (!this.pool) {
+        this.pool = new Pool({connectionString: this.uri});
+      }
+    } else if (!this.mainConnection) {
+      if (!this._single_pool) {
+        this._single_pool = new Pool({connectionString: this.uri, max: 1});
+      }
+      this.mainConnection = await this._single_pool.connect();
     }
-    this.mainConnection = await this.pool.connect();
     log.debug(`Connected to PostgreSQL database`);
   }
+  /**
+   * Close the connection and the pools. A later exe() connects again.
+   */
   public async disconnect() {
     log.trace(`Disconnecting from PostgreSQL database...`);
-    if (this.mainConnection) {
-      this.mainConnection.release();
-      this.mainConnection = undefined;
-    }
-    if (this.pool) {
-      await this.pool.end();
-    }
+    const connection = this.mainConnection;
+    const single = this._single_pool;
+    const pool = this.pool;
+    this.mainConnection = undefined;
+    this._single_pool = undefined;
+    this.pool = undefined;
+    connection?.release();
+    await single?.end();
+    await pool?.end();
     log.debug(`Disconnected from PostgreSQL database`);
   }
   private async _execute_from_pool_connection(sql: string, values?: any[]) {
