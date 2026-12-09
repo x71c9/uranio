@@ -97,10 +97,7 @@ function prepare_project(
   database: Database,
   naming_convention: NamingConvention,
 ): string {
-  const project = path.join(
-    temporary_root,
-    `${database}-${naming_convention}`,
-  );
+  const project = path.join(temporary_root, `${database}-${naming_convention}`);
   fs.mkdirSync(path.join(project, 'src'), {recursive: true});
   fs.copyFileSync(
     path.join(fixture_path, 'tsconfig.json'),
@@ -173,7 +170,10 @@ function compare_with_golden(case_name: string, generated_src: string) {
 
 describe('generate golden', () => {
   before(() => {
-    assert.ok(fs.existsSync(bin_path), `missing ${bin_path}: run npm run build`);
+    assert.ok(
+      fs.existsSync(bin_path),
+      `missing ${bin_path}: run npm run build`,
+    );
     assert.ok(
       fs.existsSync(path.join(dot_uranio_path, 'node_modules')),
       'missing .uranio/node_modules: run npm install in .uranio',
@@ -192,9 +192,13 @@ describe('generate golden', () => {
       const case_name = `${database}-${naming_convention}`;
       it(case_name, async () => {
         const project = prepare_project(database, naming_convention);
-        await exec_file(process.execPath, [bin_path, 'generate', '--root', project], {
-          cwd: repo_path,
-        });
+        await exec_file(
+          process.execPath,
+          [bin_path, 'generate', '--root', project],
+          {
+            cwd: repo_path,
+          },
+        );
         const generated = path.join(project, 'node_modules', '.uranio');
         assert.ok(
           fs.existsSync(path.join(generated, 'dist', 'index.js')),
