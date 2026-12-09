@@ -67,7 +67,9 @@ interface Product extends uranio.atom {
 }
 ```
 
-then Uranio generates a method for querying a collection named `products`:
+then Uranio generates a property for querying the collection (or table) of
+the atom, named after the interface with the naming convention of
+`uranio.yml` (`product` with `camelCase`):
 
 ```typescript
 import uranio from 'uranio';
@@ -75,13 +77,13 @@ import uranio from 'uranio';
 const uri = process.env.MONGO_DATABASE_URI || '';
 const dbName = process.env.MONGO_DATABASE_NAME || '';
 
-const urn = uranio.MongoDBClient({uri, dbName});
+const urn = new uranio.MongoDBClient({uri, dbName});
 
 // Get all products
-const products = await urn.products.getAtoms({});
+const products = await urn.product.getAtoms({});
 
 // Create a product
-await urn.products.putAtom({
+await urn.product.putAtom({
   title: 'Uranio mug',
   description: 'A radioactive mug for your coding breakfast',
   price: 4.99
@@ -110,6 +112,26 @@ interface Product extends uranio.atom {
 // }
 ```
 
+## Queries
+
+- The keys of `where`, of the atom in `putAtom` / `updateAtoms` and of `order`
+  are table and column names: in MySQL and PostgreSQL a name with characters
+  other than letters, digits and `_` is rejected with an error, so keys taken
+  from a request body cannot change the SQL statement.
+- An empty `where` (`{}`) in `deleteAtoms` and `updateAtoms` acts on every
+  row, as `deleteMany({})` and `updateMany({})` do in MongoDB.
+- A `RegExp` is case-sensitive unless it has the `i` flag, in MySQL and
+  PostgreSQL alike. The `g` and `y` flags are ignored; `m`, `s`, `u` and `d`
+  are rejected.
+- `{field: null}` matches the rows where the field is `NULL`.
+
+## Logging
+
+The library logs nothing by default (level `INFO`). The level is set with
+`uranio.config.set({logLevel: 'DEBUG'})`: `DEBUG` prints each query with the
+number of its values, `TRACE` also prints the values, which may contain
+passwords, tokens and personal data.
+
 ## Configuration
 
 ### MySQL Client Options
@@ -122,23 +144,23 @@ import uranio from 'uranio';
 const uri = process.env.MYSQL_DATABASE_URI || '';
 
 // Default: UTC timezone, no connection pool
-const urn = uranio.MySQLClient({ uri });
+const urn = new uranio.MySQLClient({ uri });
 
 // With connection pool
-const urn = uranio.MySQLClient({
+const urn = new uranio.MySQLClient({
   uri,
   usePool: true
 });
 
 // Custom timezone (default is UTC '+00:00')
-const urn = uranio.MySQLClient({
+const urn = new uranio.MySQLClient({
   uri,
   usePool: true,
   timezone: '+04:00'  // Dubai timezone (GST)
 });
 
 // Use local server timezone
-const urn = uranio.MySQLClient({
+const urn = new uranio.MySQLClient({
   uri,
   timezone: 'local'
 });
@@ -161,10 +183,10 @@ import uranio from 'uranio';
 const uri = process.env.POSTGRESQL_DATABASE_URI || '';
 
 // Default: no connection pool
-const urn = uranio.PostgreSQLClient({ uri });
+const urn = new uranio.PostgreSQLClient({ uri });
 
 // With connection pool (recommended for production)
-const urn = uranio.PostgreSQLClient({
+const urn = new uranio.PostgreSQLClient({
   uri,
   usePool: true
 });
